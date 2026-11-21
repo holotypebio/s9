@@ -1,0 +1,172 @@
+"""
+Snakefile for the S9 ingest: RefSeq genomes -> GTDB-Tk identify -> PF00380.20 coding sequences.
+
+For each phylum in config `phyla` (keys of ../phyla.yaml), this workflow:
+1. Lists the genomes: the committed snapshot of assembly accession.versions (default), or every
+   RefSeq assembly under the phylum's NCBI Taxonomy name (`genomes: taxon`) (accessions)
+2. Downloads them with the NCBI Datasets CLI as zstd-compressed FASTA, reporting any version
+   NCBI no longer serves (download)
+3. Fetches the GTDB-Tk r226 marker HMMs (gtdbtk_data)
+4. Runs GTDB-Tk identify in batches, naming each genome {prefix}_{accession} (identify)
+5. Collects one PF00380.20 coding sequence per genome, the copy closest to the marker's median
+   length when there are several, with genome_id/marker_id/phylum/length metadata (collect)
+
+Usage (inside the s9 conda env, with Docker running for the default GTDB-Tk command):
+    # Replay the smallest phylum (2,475 genomes, ~10 GB, ~3 h on 10 cores), in its own directory
+    snakemake --cores 10 --directory replay-cyano --configfile defaults/replay-cyano.yaml
+
+    # All five phyla (~449,000 genomes, ~600 GB compressed): a server job
+    snakemake --cores 64
+
+Outputs:
+- data/{key}/genomes/{accession}.fna.zst      downloaded genomes
+- data/{key}/identify/gtdbtk/                 GTDB-Tk marker genes, all batches
+- results/{key}/download_report.tsv           every requested accession and its status
+- results/{key}/markers/PF00380.20/{sequences.fasta,metadata.tsv}   the phylogenetic input
+"""
+
+import os.path
+
+import yaml
+
+configfile: os.path.join(workflow.basedir, "defaults/config.yaml")
+if os.path.exists("config.yaml"):
+    configfile: "config.yaml"
+
+
+def resolve(path):
+    return path if os.path.isabs(path) else os.path.normpath(os.path.join(workflow.basedir, path))
+
+
+with open(os.path.join(workflow.basedir, "..", "phyla.yaml")) as fh:
+    PHYLA = yaml.safe_load(fh)
+MARKER = PHYLA["marker"]
+KEYS = config["phyla"]
+for _k in KEYS:
+    if _k not in PHYLA["phyla"]:
+        raise ValueError(f"phyla: {_k!r} is not a key of phyla.yaml")
+GTDBTK = config["gtdbtk"]
+GTDBTK_DATA = GTDBTK["data_path"] or "data/gtdbtk/r226_mockup"
+
+
+wildcard_constraints:
+    key = "|".join(PHYLA["phyla"])
+
+
+rule all:
+    input:
+        expand("results/{key}/markers/" + MARKER + "/sequences.fasta", key=KEYS)
+
+
+rule accessions:
+    """The genomes to download: the committed snapshot list."""
+    input:
+        lambda wc: resolve(os.path.join(config["snapshot"], f"{wc.key}.txt"))
+    output:
+        "results/{key}/accessions.txt"
+    shell:
+        "cp {input:q} {output:q}"
+
+
+rule download:
+    """NCBI Datasets download (dehydrated, then rehydrated), resumable; .fna.zst per genome."""
+    input:
+        accessions = "results/{key}/accessions.txt" if config["genomes"] == "snapshot" else [],
+        script = os.path.join(workflow.basedir, "scripts/download_genomes.py")
+    output:
+        report = "results/{key}/download_report.tsv"
+    params:
+        select = lambda wc, input: (f"--accessions {input.accessions}" if config["genomes"] == "snapshot"
+                                    else f"--taxon {PHYLA['phyla'][wc.key]['ncbi']}"),
+        outdir = "data/{key}/genomes",
+        chunk = config["download"]["chunk_size"],
+        workers = config["download"]["max_workers"]
+    log:
+        "logs/{key}/download.txt"
+    shell:
+        r"""
+        mkdir -p data/tmp
+        python3 {input.script:q} {params.select} \
+            --output-dir {params.outdir:q} \
+            --report {output.report:q} \
+            --chunk-size {params.chunk} \
+            --max-workers {params.workers} \
+            --tmpdir data/tmp 2>&1 | tee {log:q}
+        """
+
+
+if not GTDBTK["data_path"]:
+
+    rule gtdbtk_data:
+        """GTDB's r226 mockup package, checked by sha256: its markers/ is all identify reads."""
+        output:
+            ok = "data/gtdbtk/r226_mockup.ok"
+        params:
+            url = GTDBTK["mockup_url"],
+            sha = GTDBTK["mockup_sha256"]
+        shell:
+            r"""
+            mkdir -p data/gtdbtk
+            curl -fsSL --retry 3 -o data/gtdbtk/r226_mockup.tar.gz {params.url:q}
+            python3 -c "import hashlib,sys; h=hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest(); sys.exit(0 if h==sys.argv[2] else f'sha256 {{h}} != {{sys.argv[2]}}')" \
+                data/gtdbtk/r226_mockup.tar.gz {params.sha}
+            tar -xzf data/gtdbtk/r226_mockup.tar.gz -C data/gtdbtk
+            test -d data/gtdbtk/r226_mockup/markers
+            touch {output.ok:q}
+            """
+
+
+rule identify:
+    """GTDB-Tk identify in batches (prodigal gene calls + Pfam/TIGRFAM marker top hits)."""
+    input:
+        report = "results/{key}/download_report.tsv",
+        data = [] if GTDBTK["data_path"] else "data/gtdbtk/r226_mockup.ok",
+        script = os.path.join(workflow.basedir, "scripts/identify_batched.py")
+    output:
+        done = "data/{key}/identify/identify.done"
+    params:
+        prefix = lambda wc: PHYLA["phyla"][wc.key]["prefix"],
+        work = lambda wc: os.path.abspath(f"data/{wc.key}/identify"),
+        cmd = lambda wc: GTDBTK["cmd"].format(work=os.path.abspath(f"data/{wc.key}/identify"),
+                                              data=os.path.abspath(GTDBTK_DATA)),
+        batch = GTDBTK["batch_size"]
+    threads: GTDBTK["cpus"]
+    log:
+        "logs/{key}/identify.txt"
+    benchmark:
+        "benchmarks/{key}/identify.txt"
+    shell:
+        r"""
+        python3 {input.script:q} \
+            --genome-dir data/{wildcards.key}/genomes \
+            --prefix {params.prefix} \
+            --work-dir {params.work:q} \
+            --batch-size {params.batch} \
+            --cpus {threads} \
+            --gtdbtk-cmd {params.cmd:q} 2>&1 | tee {log:q}
+        touch {output.done:q}
+        """
+
+
+rule collect:
+    """One PF00380.20 CDS per genome, sorted by genome id, with metadata."""
+    input:
+        done = "data/{key}/identify/identify.done",
+        script = os.path.join(workflow.basedir, "scripts/collect_markers.py")
+    output:
+        sequences = "results/{key}/markers/" + MARKER + "/sequences.fasta",
+        metadata = "results/{key}/markers/" + MARKER + "/metadata.tsv",
+        stats = "results/{key}/markers/collection_stats.txt"
+    params:
+        prefix = lambda wc: PHYLA["phyla"][wc.key]["prefix"]
+    log:
+        "logs/{key}/collect.txt"
+    shell:
+        r"""
+        python3 {input.script:q} \
+            --gtdbtk-dir data/{wildcards.key}/identify/gtdbtk \
+            --output-dir results/{wildcards.key}/markers \
+            --phyla {params.prefix} \
+            --marker {MARKER} \
+            --stats {output.stats:q} 2>&1 | tee {log:q}
+        """

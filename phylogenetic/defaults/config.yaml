@@ -1,0 +1,47 @@
+# S9 phylogenetic configuration: PF00380.20 coding sequences -> Auspice v2 JSON, per phylum.
+#
+# Two passes, as the 2026-09-09 trees were built:
+#   tree      proteins aligned to the Pfam profile (hmmalign --trim) -> VeryFastTree LG (1 thread)
+#             -> augur refine (names nodes, keeps the arbitrary root) -> augur traits (phylum)
+#   codons    full-length proteins aligned with FAMSA -> back-translated to codons -> column floor
+#             -> TreeTime ancestral reconstruction on the tree above
+# then augur export, amino-acid mutations derived from the nucleotide ones, and validation.
+#
+# Relative paths resolve against this workflow directory (phylogenetic/).
+
+# Phyla to build: keys of ../phyla.yaml.
+phyla: [actino, bacillota, bacter, cyano, pseudo]
+
+# ingest output; {key} is the phylum key, {marker} PF00380.20.
+inputs:
+  sequences: ../ingest/results/{key}/markers/{marker}/sequences.fasta
+  metadata: ../ingest/results/{key}/markers/{marker}/metadata.tsv
+id_column: genome_id
+
+# Pfam 33.1 PF00380.20 (Ribosomal_S9) profile, as distributed in GTDB-Tk's r226 marker set.
+hmm: defaults/PF00380.20.hmm
+
+tree:
+  translation_table: 11
+  trim_threshold: 0.0               # drop only columns with no residue at all
+  vft_threads: 1                    # VeryFastTree is nondeterministic with more than one thread
+  vft_timeout: 1800                 # seconds; past it, the RAxML-NG rescue below builds the tree
+  raxml_rescue_threads: 8
+  raxml_rescue_timeout: 7200
+  ancestral_trim_threshold: 0.001   # alignment given to augur refine: columns >= 0.1% occupied
+
+traits:
+  columns: [phylum]
+  sampling_bias_correction: 3
+
+codons:
+  translation_table: 1
+  famsa_threads: 4
+  floor: 15                         # columns need max(floor, ceil(floor_frac * n)) residues
+  floor_frac: 0.02                  # (2 when n < 30)
+  relax_floor: 250                  # retry TreeTime at this floor if the first attempt fails
+  treetime_timeout: 21600
+  keep_overhangs: true              # terminal gaps stay gaps instead of being imputed
+
+auspice_config: defaults/auspice_config.json
+description: defaults/description.md

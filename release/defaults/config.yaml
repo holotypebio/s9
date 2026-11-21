@@ -1,0 +1,21 @@
+# Release: the five 2026-09-09 S9 trees, re-dressed for publication.
+#
+# Relative paths resolve against this workflow directory (release/).
+
+# The archived trees, archive/bac120-nt-full-{key}-PF00380.20.json, checked against archive.tsv
+# (sha256 and size) before anything reads them.
+archive_dir: archive
+archive_table: archive.tsv
+
+# The new metadata: the phylogenetic workflow's own auspice config and description, so a release
+# dataset and a fresh build carry the same display settings. The title comes from ../phyla.yaml.
+auspice_config: ../phylogenetic/defaults/auspice_config.json
+description: ../phylogenetic/defaults/description.md
+
+# meta.updated is fixed, not today's date, so a rerun reproduces outputs.tsv byte for byte.
+updated: "2026-11-21"
+
+# Node attributes removed from the archived trees: per-tip flags from an unrelated training-set
+# selection, which nothing downstream reads.
+drop_node_attr_prefixes:
+  - mlm_

@@ -1,0 +1,39 @@
+# S9 ingest configuration: RefSeq genomes -> GTDB-Tk identify -> PF00380.20 coding sequences.
+#
+# Relative paths resolve against this workflow directory (ingest/), except outputs, which are
+# written under the working directory (data/, results/).
+
+# Phyla to ingest: keys of ../phyla.yaml.
+phyla: [actino, bacillota, bacter, cyano, pseudo]
+
+# Which genomes:
+#   snapshot  the committed list snapshots/<snapshot>/<key>.txt: the exact assembly
+#             accession.versions behind the 2026-09-09 trees (one per tip)
+#   taxon     every RefSeq assembly under the phylum's NCBI Taxonomy name, as the 2026 sets were
+#             first chosen; today's answer differs from the 2026 one
+genomes: snapshot
+snapshot: snapshots/2026-09-09
+
+download:
+  chunk_size: 5000      # accessions per dehydrated NCBI Datasets package
+  max_workers: 10       # parallel rehydration workers (1-30)
+
+gtdbtk:
+  # GTDB-Tk `identify` reads only the reference package's markers/ directory (the bac120 and ar53
+  # marker HMMs: Pfam 33.1 and TIGRFAMs 15.0). GTDB's r226 "mockup" package (27 MB, built for
+  # testing) ships that directory, so it stands in for the 141 GB full package here. Set
+  # data_path to a full GTDB-Tk r226 data directory to use that instead.
+  mockup_url: https://data.gtdb.ecogenomic.org/releases/release226/226.0/auxillary_files/gtdbtk_package/mockup_db/r226_mockup.tar.gz
+  mockup_sha256: 9d0c69b0cc2cc9cb1c3cffc47ee61b220d0c51a0ded6ead41f1e09f7095f8334
+  data_path: null
+  # The command that runs GTDB-Tk; {work} (this phylum's identify directory) and {data} (the
+  # reference data directory) are filled in as absolute paths. The default is the official
+  # container (amd64; it runs under emulation on Apple silicon), pinned by digest. For a native
+  # install use: "env GTDBTK_DATA_PATH={data} gtdbtk"
+  cmd: >-
+    docker run --rm --platform linux/amd64
+    -v {work}:{work} -v {data}:/refdata:ro -e GTDBTK_DATA_PATH=/refdata
+    --entrypoint gtdbtk
+    ecogenomic/gtdbtk:2.6.1@sha256:c17e4dbd6789687e7646d54857aa0feeb0e73dcd9d07d9ced0ce341e36393191
+  batch_size: 20000     # genomes decompressed and identified at a time
+  cpus: 10

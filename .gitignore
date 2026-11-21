@@ -1,0 +1,33 @@
+# Workflow data and outputs (regenerable)
+ingest/data/
+ingest/results/
+phylogenetic/results/
+phylogenetic/auspice/
+release/archive/
+release/results/
+release/auspice/
+
+# Replay and pilot working directories
+ingest/replay-*/
+ingest/pilot/
+phylogenetic/replay-*/
+phylogenetic/pilot/
+
+# Snakemake
+.snakemake/
+*.snakemake_timestamp
+logs/
+benchmarks/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

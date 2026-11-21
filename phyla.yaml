@@ -1,0 +1,31 @@
+# The five S9 trees: GTDB bac120 marker PF00380.20 (ribosomal protein S9), one tree per phylum.
+# Every workflow (ingest/, phylogenetic/, release/) reads this file.
+#
+# `key` (the mapping key) is the short name used in directory names, dataset names and analysis keys:
+#   dataset file      bac120-nt-full_{key}_PF00380.20.json
+#   Nextstrain path   nextstrain.org/groups/holotypebio/bac120-nt-full/{key}/PF00380.20
+#   analysis key      bac120-nt-full-{key}-PF00380.20
+# Downstream tools namespace node ids with the analysis key (node_id = sha256("{analysis}|{name}")[:20]),
+# so never rename a key.
+#
+# `ncbi` is the NCBI Taxonomy phylum the genomes were downloaded under (and each tip's `phylum`).
+# `prefix` starts every genome id (tip name): {prefix}_{RefSeq assembly accession.version}.
+marker: PF00380.20
+# Dataset title (phylogenetic export and release re-dress); {ncbi} is the phylum.
+title: "Ribosomal protein S9 (PF00380.20) phylogeny of {ncbi}"
+phyla:
+  actino:
+    ncbi: Actinomycetota
+    prefix: actinomycetota
+  bacillota:
+    ncbi: Bacillota
+    prefix: bacillota
+  bacter:
+    ncbi: Bacteroidota
+    prefix: bacteroidota
+  cyano:
+    ncbi: Cyanobacteriota
+    prefix: cyanobacteriota
+  pseudo:
+    ncbi: Pseudomonadota
+    prefix: pseudomonadota

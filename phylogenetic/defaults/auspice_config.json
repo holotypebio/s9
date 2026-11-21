@@ -1,0 +1,31 @@
+{
+  "maintainers": [
+    {"name": "Trevor Bedford"}
+  ],
+  "build_url": "https://github.com/holotypebio/s9",
+  "data_provenance": [
+    {"name": "NCBI RefSeq", "url": "https://www.ncbi.nlm.nih.gov/refseq/"},
+    {"name": "GTDB", "url": "https://gtdb.ecogenomic.org/"}
+  ],
+  "colorings": [
+    {"key": "gt", "title": "Genotype", "type": "categorical"},
+    {"key": "phylum", "title": "Phylum", "type": "categorical", "scale": [
+      ["Actinomycetota", "#8bb0be"],
+      ["Bacillota", "#53af87"],
+      ["Bacteroidota", "#a7aa6a"],
+      ["Cyanobacteriota", "#9f7d4b"],
+      ["Pseudomonadota", "#8a629d"]
+    ]},
+    {"key": "confidence", "title": "Branch support (SH-like)", "type": "continuous"},
+    {"key": "genome_id", "title": "Genome", "type": "categorical"}
+  ],
+  "display_defaults": {
+    "color_by": "phylum",
+    "distance_measure": "div",
+    "tip_label": "genome_id",
+    "layout": "rect"
+  },
+  "metadata_columns": ["genome_id", "marker_id", "phylum", "length"],
+  "filters": ["phylum"],
+  "panels": ["tree", "entropy"]
+}

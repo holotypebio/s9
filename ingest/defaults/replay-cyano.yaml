@@ -1,0 +1,6 @@
+# Replay of the smallest phylum: re-download the 2,475 genomes behind the 2026-09-09 cyano tree, by
+# exact assembly accession.version, and re-run GTDB-Tk identify and the PF00380.20 collection.
+#   snakemake --cores 10 --directory replay-cyano --configfile defaults/replay-cyano.yaml
+# Run it in its own working directory so it never shares paths with a full ingest. Everything else
+# is the production default. phylogenetic/defaults/replay-cyano.yaml builds the tree from its output.
+phyla: [cyano]

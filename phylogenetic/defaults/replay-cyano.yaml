@@ -1,0 +1,7 @@
+# Rebuild the cyano tree from the replayed ingest (ingest/defaults/replay-cyano.yaml), then compare
+# it with the published 2026-09-09 tree (scripts/compare_trees.py; see README.md).
+#   snakemake --cores 10 --directory replay-cyano --configfile defaults/replay-cyano.yaml
+phyla: [cyano]
+inputs:
+  sequences: ../ingest/replay-cyano/results/{key}/markers/{marker}/sequences.fasta
+  metadata: ../ingest/replay-cyano/results/{key}/markers/{marker}/metadata.tsv

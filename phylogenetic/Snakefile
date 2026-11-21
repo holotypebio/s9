@@ -1,0 +1,424 @@
+"""
+Snakefile for the S9 phylogenies: one codon-level PF00380.20 tree per phylum.
+
+This is the method the 2026-09-09 trees were built with, consolidated into one workflow. Per phylum
+(config `phyla`, keys of ../phyla.yaml) it:
+1. Translates the coding sequences (table 11) and passes them through augur filter, which keeps
+   every sequence in input order (translate, filter)
+2. Aligns the proteins to the Pfam PF00380.20 profile with hmmalign --trim, keeping match columns,
+   and drops columns with no residue (align_tree, trim_tree)
+3. Builds the tree with VeryFastTree LG on one thread, with a RAxML-NG rescue if it runs past the
+   timeout (tree)
+4. Names internal nodes with augur refine on the columns at least 0.1% occupied, keeping the
+   branch lengths, the SH-like supports and the arbitrary root (trim_for_refine, refine)
+5. Reconstructs phylum with augur traits (traits)
+6. Translates the full-length coding sequences again, aligns them with FAMSA and back-translates to
+   a codon alignment, then drops columns with fewer than max(15, 2% of sequences) residues
+   (proteins, align_codons, backtranslate, floor)
+7. Reconstructs ancestral nucleotide sequences with TreeTime on the tree from step 4, keeping
+   terminal gaps as gaps (ancestral, node_data)
+8. Exports Auspice v2, derives the PF00380.20 amino-acid mutations from the nucleotide ones, and
+   validates (export, derive_aa, validate)
+
+`div` is the protein tree's branch length: amino-acid substitutions per site.
+
+Usage (inside the s9 conda env):
+    # Rebuild the cyano tree from the replayed ingest, in its own working directory
+    snakemake --cores 10 --directory replay-cyano --configfile defaults/replay-cyano.yaml
+
+    # All five phyla (pseudo has ~249,000 tips: a large-memory server job)
+    snakemake --cores 16
+
+Outputs:
+- results/{key}/tree/       protein alignment, tree_raw.nwk, tree.nwk, branch_lengths.json, traits.json
+- results/{key}/codons/     floored codon alignment, TreeTime output
+- results/{key}/muts.json   nucleotide node data
+- auspice/bac120-nt-full_{key}_PF00380.20.json
+"""
+
+import math
+import os.path
+
+import yaml
+
+configfile: os.path.join(workflow.basedir, "defaults/config.yaml")
+if os.path.exists("config.yaml"):
+    configfile: "config.yaml"
+
+
+def resolve(path):
+    return path if os.path.isabs(path) else os.path.normpath(os.path.join(workflow.basedir, path))
+
+
+with open(os.path.join(workflow.basedir, "..", "phyla.yaml")) as fh:
+    PHYLA = yaml.safe_load(fh)
+MARKER = PHYLA["marker"]
+KEYS = config["phyla"]
+for _k in KEYS:
+    if _k not in PHYLA["phyla"]:
+        raise ValueError(f"phyla: {_k!r} is not a key of phyla.yaml")
+SCRIPTS = os.path.join(workflow.basedir, "scripts")
+TREE = config["tree"]
+CODONS = config["codons"]
+ID = config["id_column"]
+
+
+def ingest(kind):
+    return lambda wc: resolve(config["inputs"][kind].format(key=wc.key, marker=MARKER))
+
+
+def dataset(key):
+    return f"bac120-nt-full_{key}_{MARKER}"
+
+
+wildcard_constraints:
+    key = "|".join(PHYLA["phyla"])
+
+
+rule all:
+    input:
+        expand("results/{key}/validate.ok", key=KEYS)
+
+
+# =============================================================================
+# Protein tree
+# =============================================================================
+
+rule translate:
+    input:
+        sequences = ingest("sequences"),
+        metadata = ingest("metadata")
+    output:
+        proteins = "results/{key}/tree/sequences.faa",
+        metadata = "results/{key}/metadata.tsv"
+    params:
+        table = TREE["translation_table"]
+    shell:
+        r"""
+        cp {input.metadata:q} {output.metadata:q}
+        python3 {SCRIPTS}/translate_markers.py --input {input.sequences:q} \
+            --output {output.proteins:q} --table {params.table}
+        """
+
+
+rule filter:
+    """No length filter and no subsampling: every sequence passes, in input order."""
+    input:
+        proteins = "results/{key}/tree/sequences.faa",
+        metadata = "results/{key}/metadata.tsv"
+    output:
+        proteins = "results/{key}/tree/filtered.faa"
+    log:
+        "logs/{key}/filter.txt"
+    shell:
+        r"""
+        augur filter \
+            --sequences {input.proteins:q} \
+            --metadata {input.metadata:q} \
+            --metadata-id-columns {ID} \
+            --min-length 0 \
+            --output-sequences {output.proteins:q} 2>&1 | tee {log:q}
+        """
+
+
+rule align_tree:
+    """hmmalign against the Pfam profile; insert-state columns are discarded."""
+    input:
+        proteins = "results/{key}/tree/filtered.faa",
+        hmm = resolve(config["hmm"])
+    output:
+        alignment = "results/{key}/tree/aligned_raw.fasta"
+    shell:
+        r"""
+        hmmalign --outformat afa --trim --amino {input.hmm:q} {input.proteins:q} \
+            | python3 {SCRIPTS}/hmm_align_postprocess.py --output {output.alignment:q}
+        """
+
+
+rule trim_tree:
+    input:
+        alignment = "results/{key}/tree/aligned_raw.fasta"
+    output:
+        alignment = "results/{key}/tree/aligned.fasta"
+    params:
+        threshold = TREE["trim_threshold"]
+    shell:
+        r"""
+        python3 {SCRIPTS}/trim_alignment.py --input {input.alignment:q} --output {output.alignment:q} \
+            --alphabet aa --threshold {params.threshold}
+        """
+
+
+rule tree:
+    """VeryFastTree LG on one thread (deterministic); RAxML-NG --search1 LG+G if it times out."""
+    input:
+        alignment = "results/{key}/tree/aligned.fasta"
+    output:
+        tree = "results/{key}/tree/tree_raw.nwk"
+    params:
+        vft_threads = TREE["vft_threads"],
+        vft_timeout = TREE["vft_timeout"],
+        rescue_threads = TREE["raxml_rescue_threads"],
+        rescue_timeout = TREE["raxml_rescue_timeout"]
+    threads: TREE["raxml_rescue_threads"]
+    log:
+        "logs/{key}/tree.txt"
+    benchmark:
+        "benchmarks/{key}/tree.txt"
+    shell:
+        r"""
+        exec &> >(tee {log:q})
+        # perl's alarm stands in for GNU timeout, which macOS lacks
+        if perl -e 'alarm shift; exec @ARGV' {params.vft_timeout} \
+                VeryFastTree -lg -threads {params.vft_threads} -out {output.tree:q} {input.alignment:q}; then
+            echo "builder: VeryFastTree"
+        else
+            echo "VeryFastTree failed or timed out; RAxML-NG --search1 rescue"
+            rm -f {output.tree:q}
+            perl -e 'alarm shift; exec @ARGV' {params.rescue_timeout} raxml-ng --search1 \
+                --msa {input.alignment:q} --model LG+G --opt-topology nni \
+                --threads {params.rescue_threads} --seed 42 \
+                --prefix results/{wildcards.key}/tree/raxml --extra pythia-off --force perf_threads
+            cp results/{wildcards.key}/tree/raxml.raxml.bestTreeCollapsed {output.tree:q}
+            echo "builder: RAxML-NG"
+        fi
+        """
+
+
+rule trim_for_refine:
+    input:
+        alignment = "results/{key}/tree/aligned.fasta"
+    output:
+        alignment = "results/{key}/tree/aligned_ancestral.fasta"
+    params:
+        threshold = TREE["ancestral_trim_threshold"]
+    shell:
+        r"""
+        python3 {SCRIPTS}/trim_alignment.py --input {input.alignment:q} --output {output.alignment:q} \
+            --alphabet aa --threshold {params.threshold}
+        """
+
+
+rule refine:
+    """Names internal nodes (NODE_0000000...); keeps input branch lengths, supports and root."""
+    input:
+        tree = "results/{key}/tree/tree_raw.nwk",
+        alignment = "results/{key}/tree/aligned_ancestral.fasta",
+        metadata = "results/{key}/metadata.tsv"
+    output:
+        tree = "results/{key}/tree/tree.nwk",
+        node_data = "results/{key}/tree/branch_lengths.json"
+    log:
+        "logs/{key}/refine.txt"
+    shell:
+        r"""
+        export AUGUR_RECURSION_LIMIT=100000
+        augur refine \
+            --tree {input.tree:q} \
+            --alignment {input.alignment:q} \
+            --metadata {input.metadata:q} \
+            --metadata-id-columns {ID} \
+            --branch-length-inference input \
+            --output-tree {output.tree:q} \
+            --output-node-data {output.node_data:q} 2>&1 | tee {log:q}
+        """
+
+
+rule traits:
+    input:
+        tree = "results/{key}/tree/tree.nwk",
+        metadata = "results/{key}/metadata.tsv"
+    output:
+        node_data = "results/{key}/tree/traits.json"
+    params:
+        columns = " ".join(config["traits"]["columns"]),
+        bias = config["traits"]["sampling_bias_correction"]
+    log:
+        "logs/{key}/traits.txt"
+    shell:
+        r"""
+        export AUGUR_RECURSION_LIMIT=100000
+        augur traits \
+            --tree {input.tree:q} \
+            --metadata {input.metadata:q} \
+            --metadata-id-columns {ID} \
+            --columns {params.columns} \
+            --confidence \
+            --sampling-bias-correction {params.bias} \
+            --output-node-data {output.node_data:q} 2>&1 | tee {log:q}
+        """
+
+
+# =============================================================================
+# Codon alignment and ancestral reconstruction on the protein tree
+# =============================================================================
+
+rule proteins:
+    """Full-length proteins; internal stops become X so they still occupy a codon."""
+    input:
+        sequences = ingest("sequences")
+    output:
+        proteins = temp("results/{key}/codons/proteins.fasta")
+    params:
+        table = CODONS["translation_table"]
+    shell:
+        r"""
+        python3 {SCRIPTS}/translate_markers.py --input {input.sequences:q} \
+            --output {output.proteins:q}.tmp --table {params.table}
+        awk '/^>/{{print;next}}{{gsub(/[*]/,"X");print}}' {output.proteins:q}.tmp > {output.proteins:q}
+        rm -f {output.proteins:q}.tmp
+        """
+
+
+rule align_codons:
+    input:
+        proteins = "results/{key}/codons/proteins.fasta"
+    output:
+        alignment = temp("results/{key}/codons/prot_aln.fasta")
+    threads: CODONS["famsa_threads"]
+    log:
+        "logs/{key}/famsa.txt"
+    shell:
+        "famsa -t {threads} {input.proteins:q} {output.alignment:q} 2>&1 | tee {log:q}"
+
+
+rule backtranslate:
+    input:
+        alignment = "results/{key}/codons/prot_aln.fasta",
+        sequences = ingest("sequences")
+    output:
+        alignment = temp("results/{key}/codons/codon_aln.fasta")
+    shell:
+        r"""
+        python3 {SCRIPTS}/pal2nal.py --prot-aln {input.alignment:q} \
+            --nt-cds {input.sequences:q} --output {output.alignment:q}
+        """
+
+
+def column_floor(n):
+    return 2 if n < 30 else max(CODONS["floor"], math.ceil(CODONS["floor_frac"] * n))
+
+
+rule floor:
+    input:
+        alignment = "results/{key}/codons/codon_aln.fasta"
+    output:
+        alignment = "results/{key}/codons/floored.fasta"
+    run:
+        n = sum(1 for line in open(input.alignment) if line.startswith(">"))
+        floor = column_floor(n)
+        print(f"floor: n={n} effective_floor={floor}")
+        shell("python3 {SCRIPTS}/trim_floor.py {input.alignment:q} {output.alignment:q} " + str(floor))
+
+
+rule ancestral:
+    """TreeTime on the floored codon alignment and the protein tree; if it fails, retry once on a
+    harder floor (relax_floor) from the unfloored alignment."""
+    input:
+        floored = "results/{key}/codons/floored.fasta",
+        unfloored = "results/{key}/codons/codon_aln.fasta",   # kept for the relax retry
+        tree = "results/{key}/tree/tree.nwk"
+    output:
+        nexus = "results/{key}/codons/tt/annotated_tree.nexus",
+        fasta = "results/{key}/codons/tt/ancestral_sequences.fasta"
+    params:
+        keep_overhangs = "--keep-overhangs" if CODONS["keep_overhangs"] else "",
+        timeout = CODONS["treetime_timeout"],
+        relax = CODONS["relax_floor"],
+        d = "results/{key}/codons"
+    log:
+        "logs/{key}/ancestral.txt"
+    benchmark:
+        "benchmarks/{key}/ancestral.txt"
+    shell:
+        r"""
+        exec &> >(tee {log:q})
+        d={params.d}
+        cp {input.tree:q} $d/tree.nwk
+        run_tt() {{
+            rm -rf $d/tt
+            perl -e 'alarm shift; exec @ARGV' {params.timeout} treetime ancestral --aln "$1" \
+                --tree $d/tree.nwk {params.keep_overhangs} --outdir $d/tt \
+                && [ -f $d/tt/ancestral_sequences.fasta ]
+        }}
+        if ! run_tt {input.floored:q}; then
+            echo "TreeTime failed; retrying with floor {params.relax}"
+            python3 {SCRIPTS}/trim_floor.py {input.unfloored:q} $d/floored_relax.fasta {params.relax}
+            run_tt $d/floored_relax.fasta
+        fi
+        """
+
+
+rule node_data:
+    input:
+        nexus = "results/{key}/codons/tt/annotated_tree.nexus",
+        fasta = "results/{key}/codons/tt/ancestral_sequences.fasta"
+    output:
+        node_data = "results/{key}/muts.json"
+    shell:
+        r"""
+        python3 {SCRIPTS}/treetime_to_node_data.py --treetime-dir results/{wildcards.key}/codons/tt \
+            --output {output.node_data:q}
+        """
+
+
+# =============================================================================
+# Export
+# =============================================================================
+
+rule export:
+    input:
+        tree = "results/{key}/tree/tree.nwk",
+        branch_lengths = "results/{key}/tree/branch_lengths.json",
+        muts = "results/{key}/muts.json",
+        traits = "results/{key}/tree/traits.json",
+        metadata = "results/{key}/metadata.tsv",
+        auspice_config = resolve(config["auspice_config"]),
+        description = resolve(config["description"])
+    output:
+        json = "results/{key}/exported.json"
+    params:
+        title = lambda wc: PHYLA["title"].format(**PHYLA["phyla"][wc.key])
+    log:
+        "logs/{key}/export.txt"
+    shell:
+        r"""
+        export AUGUR_RECURSION_LIMIT=100000
+        augur export v2 \
+            --tree {input.tree:q} \
+            --node-data {input.branch_lengths:q} {input.muts:q} {input.traits:q} \
+            --metadata {input.metadata:q} \
+            --metadata-id-columns {ID} \
+            --auspice-config {input.auspice_config:q} \
+            --title {params.title:q} \
+            --description {input.description:q} \
+            --include-root-sequence-inline \
+            --skip-validation \
+            --output {output.json:q} 2>&1 | tee {log:q}
+        """
+
+
+rule derive_aa:
+    input:
+        json = "results/{key}/exported.json"
+    output:
+        json = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+    shell:
+        r"""
+        python3 {SCRIPTS}/derive_aa_mutations.py --input {input.json:q} --cds {MARKER} \
+            --output {output.json:q}
+        """
+
+
+rule validate:
+    input:
+        json = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+    output:
+        ok = "results/{key}/validate.ok"
+    log:
+        "logs/{key}/validate.txt"
+    shell:
+        r"""
+        augur validate export-v2 {input.json:q} 2>&1 | tee {log:q}
+        touch {output.ok:q}
+        """

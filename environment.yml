@@ -1,0 +1,28 @@
+# Software environment for the ingest/, phylogenetic/ and release/ workflows and the tests.
+#   conda env create -f environment.yml
+#   conda activate s9
+# GTDB-Tk (ingest only) has no osx-arm64 build; the ingest workflow runs it through the command in
+# ingest/defaults/config.yaml (`gtdbtk_cmd`), by default the official container. See ingest/README.md.
+# These are the versions the cyano replay was run with. The 2026-09-09 trees were built with
+# VeryFastTree 4.0.5; their other tool versions were not recorded.
+name: s9
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.11
+  - snakemake-minimal=9.27.0
+  - biopython=1.88
+  - numpy
+  - pyyaml
+  - zstandard
+  - zstd
+  - augur=34.1.4
+  - treetime=0.12.1
+  - famsa=2.4.1
+  - veryfasttree=4.0.5
+  - raxml-ng=2.0.3
+  - hmmer=3.4
+  - ncbi-datasets-cli
+  - pytest

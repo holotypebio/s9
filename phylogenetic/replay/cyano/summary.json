@@ -1,0 +1,51 @@
+{
+ "tips": {
+  "reference": 2475,
+  "rebuilt": 2474,
+  "shared": 2474,
+  "only_reference": [
+   "cyanobacteriota_GCF_054690775.1"
+  ],
+  "n_only_reference": 1,
+  "only_rebuilt": [],
+  "n_only_rebuilt": 0
+ },
+ "alignment": {
+  "nuc_length": {
+   "reference": 417,
+   "rebuilt": 417
+  },
+  "nuc": {
+   "tips_identical": 2474,
+   "tips_compared": 2474
+  },
+  "PF00380.20": {
+   "tips_identical": 2474,
+   "tips_compared": 2474
+  },
+  "root_sequence_identical": true
+ },
+ "clades": {
+  "reference": 852,
+  "rebuilt": 852,
+  "shared": 845,
+  "only_reference": 7,
+  "only_rebuilt": 7,
+  "robinson_foulds": 14
+ },
+ "names": {
+  "shared_clades_same_name": 838,
+  "shared_clades": 845
+ },
+ "matched_nodes": {
+  "matched_nodes": 3312,
+  "nuc_mutations_identical": 3242,
+  "aa_mutations_identical": 3304,
+  "phylum_identical": 3312,
+  "max_abs_div_diff": 0.002139999999999989,
+  "max_abs_confidence_diff": 0.69,
+  "confidence_compared": 577
+ },
+ "reference": "bac120-nt-full_cyano_PF00380.20.json",
+ "rebuilt": "bac120-nt-full_cyano_PF00380.20.json"
+}
