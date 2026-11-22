@@ -5,7 +5,9 @@
 #             -> augur refine (names nodes, keeps the arbitrary root) -> augur traits (phylum)
 #   codons    full-length proteins aligned with FAMSA -> back-translated to codons -> column floor
 #             -> TreeTime ancestral reconstruction on the tree above
-# then augur export, amino-acid mutations derived from the nucleotide ones, and validation.
+# then augur export and amino-acid mutations derived from the nucleotide ones (the full tree), then
+#   final     prune outliers and cap leaf children per parent -> reroot where GTDB r226 roots the phylum
+# and validation. release/ reads the prune, reroot and gtdb blocks from this file too.
 #
 # Relative paths resolve against this workflow directory (phylogenetic/).
 
@@ -45,3 +47,21 @@ codons:
 
 auspice_config: defaults/auspice_config.json
 description: defaults/description.md
+
+# The final tree (rules/final_tree.smk): prune, then reroot. The order matters: the reroot counts the tips
+# that survive pruning, and pruning's size guard depends on which way each branch points.
+prune:                              # scripts/prune_tree.py
+  max_branch_divergence: 1.0        # cut a small subtree whose stem branch exceeds 1.0 aa substitutions/site
+  max_branch_substitution_fraction: 0.2   # ... or carries point substitutions at > 20% of gene positions
+  max_subtree_tips: 20              # size guard: only subtrees of at most 20 tips are cut
+  max_per_parent: 4                 # each node keeps at most 4 leaf children (internal children always kept)
+reroot:                             # scripts/reroot_tree.py --method gtdb
+  gtdb_release: r226
+  min_basal_tips: 10                # walk down from the phylum's GTDB root until >= 10 tips are basal
+gtdb:                               # GTDB r226 species tree and taxonomy, checked by sha256
+  tree:
+    url: https://data.gtdb.ecogenomic.org/releases/release226/226.0/bac120_r226.tree
+    sha256: 571f5838b4f6b536338da42ac66c33d69f55aded14250c4c759868bfb20fa3a8
+  taxonomy:
+    url: https://data.gtdb.ecogenomic.org/releases/release226/226.0/bac120_taxonomy_r226.tsv.gz
+    sha256: a54d30b1deb505e813cb754f4298a225687df3cd882675cad7b53796d1429ebc

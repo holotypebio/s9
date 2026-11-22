@@ -13,7 +13,7 @@ auspice_config: ../phylogenetic/defaults/auspice_config.json
 description: ../phylogenetic/defaults/description.md
 
 # meta.updated is fixed, not today's date, so a rerun reproduces outputs.tsv byte for byte.
-updated: "2026-11-21"
+updated: "2026-11-22"
 
 # Node attributes removed from the archived trees: per-tip flags from an unrelated training-set
 # selection, which nothing downstream reads.

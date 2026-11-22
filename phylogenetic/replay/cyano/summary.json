@@ -46,6 +46,6 @@
   "max_abs_confidence_diff": 0.69,
   "confidence_compared": 577
  },
- "reference": "bac120-nt-full_cyano_PF00380.20.json",
- "rebuilt": "bac120-nt-full_cyano_PF00380.20.json"
+ "reference": "auspice_full.json",
+ "rebuilt": "auspice_full.json"
 }

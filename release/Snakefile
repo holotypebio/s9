@@ -1,28 +1,34 @@
 """
-Snakefile for the S9 release: the five 2026-09-09 PF00380.20 trees, re-dressed for publication.
+Snakefile for the S9 release: the final trees, from the five 2026-09-09 PF00380.20 trees.
 
-The trees were built on 2026-09-09 by an earlier, staged run of the method in phylogenetic/, whose
-intermediates were not kept. Their tree, node names, mutations and root sequences are what every
-downstream analysis was built on, so they are published as they are: only the metadata changes.
+The full trees were built on 2026-09-09 by an earlier, staged run of the method in phylogenetic/,
+whose intermediates were not kept. Their tree, node names, mutations and root sequences are what
+every downstream analysis was built on, so they are not rebuilt: they are re-dressed (only the
+metadata changes), then pruned and rerooted exactly as phylogenetic/ does it.
 
 This workflow:
 1. Checks each archived tree against archive.tsv (verify_archive)
 2. Replaces its metadata with the phylogenetic workflow's (title, maintainers, provenance,
-   colorings, description) and drops the per-tip flags in `drop_node_attr_prefixes` (redress)
+   colorings, description) and drops the per-tip flags in `drop_node_attr_prefixes`: the full
+   tree (redress)
 3. Checks that the tree, node names, mutations and root sequence are unchanged (check)
 4. Checks that the amino-acid mutations re-derive exactly from the nucleotide ones with the
    phylogenetic workflow's rules (check_aa)
-5. Validates the result against the Auspice v2 schema (validate)
-6. Records the sha256 and size of every output in outputs.tsv, which is committed (outputs)
+5. Prunes, then reroots where GTDB r226 roots the phylum, with phylogenetic/'s rules and settings:
+   the final tree (gtdb, prune, reroot; ../phylogenetic/rules/final_tree.smk)
+6. Validates both trees against the Auspice v2 schema (validate)
+7. Records the sha256, size and tip count of every tree in outputs.tsv, which is committed (outputs)
 
 Usage (inside the s9 conda env):
     # Copy the five archived trees into archive/ first (see release/README.md)
     snakemake --cores 5
 
 Outputs:
-- auspice/bac120-nt-full_{key}_PF00380.20.json   the published datasets
+- auspice/bac120-nt-full_{key}_PF00380.20.json   the published datasets: the final trees
+- results/{key}/auspice_full.json                 the re-dressed full trees
 - results/{key}/redress_check.json                counts and the invariance check
-- outputs.tsv                                     sha256 and size of each dataset (committed)
+- results/{key}/reroot.json                       the root edge and how the GTDB lineages voted
+- outputs.tsv                                     sha256, size and tips of each tree (committed)
 """
 
 import os.path
@@ -43,6 +49,11 @@ with open(os.path.join(workflow.basedir, "..", "phyla.yaml")) as fh:
 MARKER = PHYLA["marker"]
 KEYS = list(PHYLA["phyla"])
 DROP_FLAGS = " ".join(f"--drop-node-attr-prefix {p}" for p in config["drop_node_attr_prefixes"])
+# The final tree's settings come from the phylogenetic workflow, so both prune and reroot alike.
+with open(os.path.join(workflow.basedir, "..", "phylogenetic", "defaults", "config.yaml")) as fh:
+    _phylo = yaml.safe_load(fh)
+for _block in ("prune", "reroot", "gtdb"):
+    config.setdefault(_block, _phylo[_block])
 
 
 def analysis(key):
@@ -51,6 +62,10 @@ def analysis(key):
 
 def dataset(key):
     return f"bac120-nt-full_{key}_{MARKER}"
+
+
+FULL_TREE = "results/{key}/auspice_full.json"
+FINAL_TREE = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
 
 
 wildcard_constraints:
@@ -95,7 +110,7 @@ rule redress:
         description = resolve(config["description"]),
         script = os.path.join(workflow.basedir, "scripts/redress_auspice.py")
     output:
-        tree = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+        tree = FULL_TREE
     params:
         title = lambda wc: PHYLA["title"].format(**PHYLA["phyla"][wc.key]),
         updated = config["updated"],
@@ -119,7 +134,7 @@ rule check:
     """Fail unless the tree, node names, mutations, root sequence and annotations are unchanged."""
     input:
         archived = lambda wc: os.path.join(config["archive_dir"], analysis(wc.key) + ".json"),
-        redressed = "auspice/bac120-nt-full_{key}_" + MARKER + ".json",
+        redressed = FULL_TREE,
         script = os.path.join(workflow.basedir, "scripts/check_redress.py")
     output:
         report = "results/{key}/redress_check.json"
@@ -151,25 +166,31 @@ rule check_aa:
         """
 
 
+include: "../phylogenetic/rules/final_tree.smk"
+
+
 rule validate:
-    """Auspice v2 schema validation of the published dataset."""
+    """Auspice v2 schema validation of the full and the final (published) tree."""
     input:
-        tree = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+        full = FULL_TREE,
+        final = FINAL_TREE
     output:
         ok = "results/{key}/validate.ok"
     log:
         "logs/{key}/validate.txt"
     shell:
         r"""
-        augur validate export-v2 {input.tree:q} 2>&1 | tee {log:q}
+        (augur validate export-v2 {input.full:q} && augur validate export-v2 {input.final:q}) 2>&1 | tee {log:q}
         touch {output.ok:q}
         """
 
 
 rule outputs:
-    """sha256 and size of each published dataset, committed so a rerun can be compared."""
+    """sha256, size and tip count of each tree, committed so a rerun can be compared: the five
+    published (final) datasets first, then the full trees they come from."""
     input:
-        trees = expand("auspice/{dataset}.json", dataset=[dataset(k) for k in KEYS]),
+        final = expand(FINAL_TREE, key=KEYS),
+        full = expand(FULL_TREE, key=KEYS),
         checks = expand("results/{key}/redress_check.json", key=KEYS),
         aa = expand("results/{key}/aa_derivation.json", key=KEYS),
         valid = expand("results/{key}/validate.ok", key=KEYS)
@@ -177,8 +198,18 @@ rule outputs:
         table = "outputs.tsv"
     run:
         import hashlib
+        import json
+
+        def tips(path):
+            stack, n = [json.load(open(path))["tree"]], 0
+            while stack:
+                node = stack.pop()
+                stack.extend(node.get("children", []))
+                n += not node.get("children")
+            return n
+
         with open(output.table, "w") as out:
-            out.write("file\tsha256\tbytes\n")
-            for path in input.trees:
+            out.write("file\tsha256\tbytes\ttips\n")
+            for path in input.final + input.full:
                 h = hashlib.sha256(open(path, "rb").read()).hexdigest()
-                out.write(f"{os.path.basename(path)}\t{h}\t{os.path.getsize(path)}\n")
+                out.write(f"{path}\t{h}\t{os.path.getsize(path)}\t{tips(path)}\n")

@@ -15,21 +15,26 @@ Bacillota, Bacteroidota, Cyanobacteriota and Pseudomonadota.
 1. **Tree:** inferred from proteins. Coding sequences are translated (table 11) and aligned to the
    Pfam PF00380.20 profile with `hmmalign --trim`, keeping match columns only. The tree is built
    with VeryFastTree (LG, one thread).
-2. **Rooting:** none. The root is VeryFastTree's arbitrary one, so branches between it and the true
-   root carry their substitutions in the wrong direction.
-3. **Divergence and support:** branch lengths (`div`) are in amino-acid substitutions per site.
+2. **Divergence and support:** branch lengths (`div`) are in amino-acid substitutions per site.
    Branch support is VeryFastTree's SH-like local support.
-4. **Codon alignment:** full-length coding sequences are translated, aligned as proteins with FAMSA
+3. **Codon alignment:** full-length coding sequences are translated, aligned as proteins with FAMSA
    and back-translated to a codon alignment. Columns occupied by fewer than max(15, 2% of
    sequences) sequences are dropped.
-5. **Ancestral sequences:** reconstructed by TreeTime on the protein tree, keeping terminal gaps as
+4. **Ancestral sequences:** reconstructed by TreeTime on the protein tree, keeping terminal gaps as
    gaps.
-6. **Amino-acid mutations:** derived from the nucleotide reconstruction.
-7. **Phylum:** reconstructed with `augur traits`.
+5. **Amino-acid mutations:** derived from the nucleotide reconstruction.
+6. **Phylum:** reconstructed with `augur traits`.
+7. **Pruning:** small subtrees (at most 20 tips) on stem branches longer than 1.0 amino-acid
+   substitutions per site, or carrying point substitutions at more than 20% of gene positions, are
+   removed, and each node keeps at most four leaf children.
+8. **Rooting:** the tree is rooted on the edge that best separates the phylum's basal lineages from
+   its crown in the GTDB release 226 species tree, with tips mapped to GTDB species representatives
+   by accession. The new root is `NODE_ROOT`.
 
 **Coordinates.** Positions are columns of the codon alignment (`nuc`). The PF00380.20 CDS spans
 the whole alignment, so amino-acid positions are codon columns, not residue numbers in any
 reference protein.
 
-**Build.** The trees were built on 2026-09-09. This copy has the same tree, node names, mutations
-and root sequence, with updated metadata. Code: [github.com/holotypebio/s9](https://github.com/holotypebio/s9).
+**Build.** The full trees, every genome on VeryFastTree's arbitrary root, were built on 2026-09-09.
+This tree is the full tree pruned and rerooted as above: every remaining node keeps its name and
+reconstructed sequence. Code: [github.com/holotypebio/s9](https://github.com/holotypebio/s9).

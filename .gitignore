@@ -1,9 +1,11 @@
 # Workflow data and outputs (regenerable)
 ingest/data/
 ingest/results/
+phylogenetic/data/
 phylogenetic/results/
 phylogenetic/auspice/
 release/archive/
+release/data/
 release/results/
 release/auspice/
 

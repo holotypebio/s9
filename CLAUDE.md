@@ -6,15 +6,16 @@ first. Keep this file under ~150 lines: invariants, traps and measured constants
 
 ## START HERE
 
-| layer | state (2026-11-21) |
+| layer | state (2026-11-22) |
 |---|---|
-| published trees | the five 2026-09-09 PF00380.20 trees, re-dressed by `release/`: `release/auspice/*.json`, checksums in `release/outputs.tsv`. Every check passes (`results/{key}/redress_check.json`, `aa_derivation.json`, validate) |
+| published trees | the final trees (53,594 tips): the five 2026-09-09 full trees re-dressed, then pruned and rerooted, by `release/`. `release/auspice/*.json`, with checksums and tip counts in `release/outputs.tsv`. Every check passes (`results/{key}/redress_check.json`, `aa_derivation.json`, validate) |
 | archive | `release/archive/` (gitignored, read-only): the five trees as built, sha256 in `release/archive.tsv`. Never edit it, and never publish it: its meta and `mlm_*` flags are internal |
 | snapshot | `ingest/snapshots/2026-09-09/{key}.txt`: one RefSeq accession.version per tip (449,071 total). The original download lists were never recorded |
-| replay | cyano: `ingest/replay-cyano/`, `phylogenetic/replay-cyano/` (gitignored). Summary committed at `phylogenetic/replay/cyano/summary.json`. See DIARY |
+| replay | cyano: `ingest/replay-cyano/`, `phylogenetic/replay-cyano/` (gitignored). Summaries committed at `phylogenetic/replay/cyano/summary.json` (full) and `summary_final.json` (final). See DIARY |
 | environment | conda env `s9` (`environment.yml`). GTDB-Tk runs in the `ecogenomic/gtdbtk:2.6.1` container (pinned by digest) |
-| remote | none yet. The intended home is github.com/holotypebio/s9, linked from the pinion manuscript. Never create it or push without asking |
-| published | not yet uploaded. Target: `nextstrain.org/groups/holotypebio/bac120-nt-full/{key}/PF00380.20` (the user uploads) |
+| remote | `origin` = github.com/holotypebio/s9 (private; linked from the pinion manuscript). Never push without asking |
+| published | `nextstrain.org/groups/holotypebio/bac120-nt-full/{key}/PF00380.20` (the user uploads). The full trees went up on 2026-11-21; the final trees replace them at the same paths |
+| downstream | pinion's substitutions stage starts from these final trees (`tree_{src}` pins at `s3://holotypebio-pinion/s9/prep/{src}/tree.json`) |
 
 ## Running
 
@@ -32,10 +33,11 @@ first. Keep this file under ~150 lines: invariants, traps and measured constants
 
 ## Invariants
 
-- **The published trees are the 2026-09-09 trees.**
-  - `release/` may change `meta` and drop `mlm_*` node attributes. Nothing else: no node, name,
-    `div`, mutation or root-sequence change, ever.
-  - The `check` rule enforces this.
+- **The published trees are the 2026-09-09 trees, pruned and rerooted.**
+  - On the full tree, `release/` may change `meta` and drop `mlm_*` node attributes. Nothing else:
+    no node, name, `div`, mutation or root-sequence change, ever. The `check` rule enforces this.
+  - The final tree is that full tree through `phylogenetic/rules/final_tree.smk`, the same rules
+    and settings `phylogenetic/` uses.
   - Display changes go in `phylogenetic/defaults/auspice_config.json` or `description.md`, then
     `cd release && snakemake`, then commit the new `outputs.tsv`.
   - `meta.updated` is fixed in `release/defaults/config.yaml`, so outputs are reproducible.
@@ -46,9 +48,14 @@ first. Keep this file under ~150 lines: invariants, traps and measured constants
   - Downstream (pinion), node ids are `sha256("{analysis}|{name}")[:20]` and corpora are
     byte-pinned. A renamed key or node invalidates them.
   - The keys are actino, bacillota, bacter, cyano and pseudo (`phyla.yaml`).
-- **Rooting is not this repo's job.** The trees keep VeryFastTree's arbitrary root.
-  - Pinion's prep stage reroots each tree where GTDB r226 roots its phylum, after pruning.
-  - Rooting here would change what pruning sees, and so the byte-pinned corpora.
+- **Prune, then reroot. Never the other way round, and never change the settings.**
+  - The reroot counts the tips that survive pruning, and pruning's size guard depends on which way
+    each branch points.
+  - These settings and this order (the `prune:`, `reroot:` and `gtdb:` blocks of
+    `phylogenetic/defaults/config.yaml`) produced the trees pinion's corpora were built from.
+  - The GTDB files are checked by sha256.
+  - `prune_tree.py` and `reroot_tree.py` came from pinion's substitutions stage. Only comments and
+    log text were changed (2026-11-22).
 - **Corpus invariance was measured (2026-11-21).** The archived and re-dressed trees give
   byte-identical substitution corpora through the full prep chain (prune, gtdb reroot, branches,
   split, label, build), for all five trees.
@@ -60,6 +67,13 @@ first. Keep this file under ~150 lines: invariants, traps and measured constants
   `augur filter` keeps it. The order reaches VeryFastTree, so don't reorder inputs.
 
 ## Measured constants
+
+- **Final trees** (`release/outputs.tsv`): 13,206 / 10,829 / 6,629 / 1,112 / 21,818 tips, 53,594
+  in total, as the manuscript reports.
+  - Of the 395,477 tips pruned, 395,076 go to the 4-leaf cap, 386 to the substitution-fraction cut
+    and 15 to the divergence cut.
+  - Each root is a new, bifurcating `NODE_ROOT`. Its crown-side branch is the only zero-length
+    internal branch.
 
 - **Archived trees** (tips / internal nodes / alignment nt):
 

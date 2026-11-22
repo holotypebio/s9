@@ -10,6 +10,7 @@
 #
 # `ncbi` is the NCBI Taxonomy phylum the genomes were downloaded under (and each tip's `phylum`).
 # `prefix` starts every genome id (tip name): {prefix}_{RefSeq assembly accession.version}.
+# `gtdb` is the GTDB r226 phylum whose root the final tree takes (phylogenetic/rules/final_tree.smk).
 marker: PF00380.20
 # Dataset title (phylogenetic export and release re-dress); {ncbi} is the phylum.
 title: "Ribosomal protein S9 (PF00380.20) phylogeny of {ncbi}"
@@ -17,15 +18,20 @@ phyla:
   actino:
     ncbi: Actinomycetota
     prefix: actinomycetota
+    gtdb: p__Actinomycetota
   bacillota:
     ncbi: Bacillota
     prefix: bacillota
+    gtdb: p__Bacillota
   bacter:
     ncbi: Bacteroidota
     prefix: bacteroidota
+    gtdb: p__Bacteroidota
   cyano:
     ncbi: Cyanobacteriota
     prefix: cyanobacteriota
+    gtdb: p__Cyanobacteriota
   pseudo:
     ncbi: Pseudomonadota
     prefix: pseudomonadota
+    gtdb: p__Pseudomonadota

@@ -1,0 +1,49 @@
+{
+ "tips": {
+  "reference": 1112,
+  "rebuilt": 1112,
+  "shared": 1112,
+  "only_reference": [],
+  "n_only_reference": 0,
+  "only_rebuilt": [],
+  "n_only_rebuilt": 0
+ },
+ "alignment": {
+  "nuc_length": {
+   "reference": 417,
+   "rebuilt": 417
+  },
+  "nuc": {
+   "tips_identical": 1112,
+   "tips_compared": 1112
+  },
+  "PF00380.20": {
+   "tips_identical": 1112,
+   "tips_compared": 1112
+  },
+  "root_sequence_identical": true
+ },
+ "clades": {
+  "reference": 835,
+  "rebuilt": 835,
+  "shared": 828,
+  "only_reference": 7,
+  "only_rebuilt": 7,
+  "robinson_foulds": 14
+ },
+ "names": {
+  "shared_clades_same_name": 821,
+  "shared_clades": 828
+ },
+ "matched_nodes": {
+  "matched_nodes": 1933,
+  "nuc_mutations_identical": 1863,
+  "aa_mutations_identical": 1925,
+  "phylum_identical": 1933,
+  "max_abs_div_diff": 0.0020899999999999808,
+  "max_abs_confidence_diff": 0.69,
+  "confidence_compared": 566
+ },
+ "reference": "bac120-nt-full_cyano_PF00380.20.json",
+ "rebuilt": "bac120-nt-full_cyano_PF00380.20.json"
+}

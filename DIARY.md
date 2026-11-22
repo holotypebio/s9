@@ -2,6 +2,49 @@
 
 Newest first. Episodic history: what was done, measured and decided. Invariants belong in CLAUDE.md.
 
+## 2026-11-22: the final trees move here
+
+**Why.**
+- The pinion manuscript's Methods end `## Ribosomal protein S9 phylogenies` with pruning, the cap of 4 leaf
+  children and GTDB rooting ("the final S9 trees contain 53,594 tips"), before `## Substitutions`. Those steps
+  ran in the data-prep for pinion's corpora.
+- They now run here, and pinion's substitutions stage starts from the final trees.
+- Decided with the user: the Nextstrain datasets become the final trees, at the same paths. The full trees are
+  build intermediates.
+
+**What changed.**
+- `phylogenetic/rules/final_tree.smk`, included by both `phylogenetic/` and `release/`, runs:
+  1. `gtdb`: GTDB r226 `bac120_r226.tree` + `bac120_taxonomy_r226.tsv.gz`, sha256-checked. GTDB still serves
+     exactly the bytes the corpora were built with.
+  2. `prune` (1.0 / 0.2 / 20 / 4);
+  3. `reroot` (`--method gtdb`, `p__{Phylum}` from `phyla.yaml`, min basal 10).
+- The settings live in `phylogenetic/defaults/config.yaml`.
+- `prune_tree.py` and `reroot_tree.py` (+ tests) were copied from pinion, which no longer keeps them. Only
+  comments and a log string changed.
+- The full trees moved to `results/{key}/auspice_full.json`.
+- `outputs.tsv` now lists the final and the full trees, with tip counts.
+- The description now covers pruning and rooting. `updated` was bumped to 2026-11-22.
+
+**Measured.**
+- **Final trees:** 13,206 / 10,829 / 6,629 / 1,112 / 21,818 tips = 53,594, exactly the manuscript.
+  - Removed: 395,477 tips. 395,076 went to the cap, 386 to the substitution-fraction cut and 15 to the
+    divergence cut.
+  - Every root is a bifurcating `NODE_ROOT`. Its crown-side branch is the only zero-length internal branch.
+  - Every polytomy is all zero-length leaves.
+  - Misplaced tips at the root: actino 1, bacillota 5, pseudo 5.
+- **Against the 2026-11-21 corpus-invariance experiment:** each final tree equals that experiment's
+  `auspice_raw.json` except in `meta`, and each `reroot.json` is identical.
+- **In pinion:** the stage, now without pruning, rebuilt all five corpora byte-identical to their pins.
+  - The labeled trees differ from the old pins only in `meta` and `mlm_*`.
+  - The narrow MLM corpus (pinned), actino's uncapped scoring corpus and the fitness annotation are unchanged.
+- **Cyano replay, final tree** (`phylogenetic/replay/cyano/summary_final.json`):
+  - pruning keeps exactly the published 1,112 tips. The withdrawn genome is one the cap drops anyway;
+  - the reroot picks the same edge (above `NODE_0000579`, 14 basal / 932 crown) and flips 260 vs 261 mutations;
+  - alignment rows and root sequence are identical;
+  - 828 of 835 clades are shared: the same 7 near-ties.
+
+**Next.** The user uploads the five final trees to Nextstrain, replacing the full trees.
+
 ## 2026-11-21: carve-out, release and cyano replay
 
 **Starting point.**

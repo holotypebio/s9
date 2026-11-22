@@ -17,8 +17,11 @@ This is the method the 2026-09-09 trees were built with, consolidated into one w
    (proteins, align_codons, backtranslate, floor)
 7. Reconstructs ancestral nucleotide sequences with TreeTime on the tree from step 4, keeping
    terminal gaps as gaps (ancestral, node_data)
-8. Exports Auspice v2, derives the PF00380.20 amino-acid mutations from the nucleotide ones, and
-   validates (export, derive_aa, validate)
+8. Exports Auspice v2 and derives the PF00380.20 amino-acid mutations from the nucleotide ones: the
+   full tree (export, derive_aa)
+9. Prunes outliers and caps each node at 4 leaf children, then roots the tree where GTDB r226 roots
+   the phylum: the final tree (gtdb, prune, reroot; rules/final_tree.smk, shared with ../release/)
+10. Validates both trees (validate)
 
 `div` is the protein tree's branch length: amino-acid substitutions per site.
 
@@ -33,7 +36,9 @@ Outputs:
 - results/{key}/tree/       protein alignment, tree_raw.nwk, tree.nwk, branch_lengths.json, traits.json
 - results/{key}/codons/     floored codon alignment, TreeTime output
 - results/{key}/muts.json   nucleotide node data
-- auspice/bac120-nt-full_{key}_PF00380.20.json
+- results/{key}/auspice_full.json   the full tree: every genome, VeryFastTree's arbitrary root
+- results/{key}/reroot.json   the root edge and how the GTDB lineages voted
+- auspice/bac120-nt-full_{key}_PF00380.20.json   the final tree
 """
 
 import math
@@ -69,6 +74,10 @@ def ingest(kind):
 
 def dataset(key):
     return f"bac120-nt-full_{key}_{MARKER}"
+
+
+FULL_TREE = "results/{key}/auspice_full.json"
+FINAL_TREE = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
 
 
 wildcard_constraints:
@@ -402,7 +411,7 @@ rule derive_aa:
     input:
         json = "results/{key}/exported.json"
     output:
-        json = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+        json = FULL_TREE
     shell:
         r"""
         python3 {SCRIPTS}/derive_aa_mutations.py --input {input.json:q} --cds {MARKER} \
@@ -410,15 +419,23 @@ rule derive_aa:
         """
 
 
+# =============================================================================
+# The final tree: prune, then reroot (shared with ../release/)
+# =============================================================================
+
+include: "rules/final_tree.smk"
+
+
 rule validate:
     input:
-        json = "auspice/bac120-nt-full_{key}_" + MARKER + ".json"
+        full = FULL_TREE,
+        final = FINAL_TREE
     output:
         ok = "results/{key}/validate.ok"
     log:
         "logs/{key}/validate.txt"
     shell:
         r"""
-        augur validate export-v2 {input.json:q} 2>&1 | tee {log:q}
+        (augur validate export-v2 {input.full:q} && augur validate export-v2 {input.final:q}) 2>&1 | tee {log:q}
         touch {output.ok:q}
         """

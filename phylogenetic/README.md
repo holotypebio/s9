@@ -45,10 +45,33 @@ alignment reconstructed on that tree.
    root sequence inline.
 2. **derive_aa:** `scripts/derive_aa_mutations.py` adds the PF00380.20 CDS (the whole alignment),
    its root sequence and per-branch amino-acid mutations. They are derived from the nucleotide
-   reconstruction: `---` is a gap, any other incomplete codon is `X`.
-3. **validate:** `augur validate export-v2`.
+   reconstruction: `---` is a gap, any other incomplete codon is `X`. This is the full tree,
+   `results/{key}/auspice_full.json`.
 
-`div` is the protein tree's branch length, in amino-acid substitutions per site.
+**Final tree** (`rules/final_tree.smk`, which `../release/` also uses)
+1. **prune:** `scripts/prune_tree.py` with the `prune:` settings. It cuts subtrees of at most 20 tips
+   whose stem branch is longer than 1.0 amino-acid substitutions per site, or carries point
+   substitutions at more than 20% of gene positions. Each node then keeps at most 4 leaf children,
+   chosen by name; internal children are always kept.
+2. **gtdb, reroot:** `scripts/reroot_tree.py --method gtdb` roots the tree where the GTDB r226
+   species tree roots the phylum (`gtdb` in `../phyla.yaml`).
+   - Tips are mapped to GTDB species representatives by accession.
+   - Walking down from the phylum's GTDB node, sibling lineages of the crown join the basal set
+     until it holds at least 10 tips.
+   - The root goes on the edge that best separates basal from crown tips, as a new node
+     `NODE_ROOT`.
+   - Mutations on the edges between the old and new root are reversed. The script checks that
+     every node keeps its reconstructed sequence.
+   - `results/{key}/reroot.json` records the root edge and the votes.
+   - The GTDB tree and taxonomy are downloaded and checked against the sha256s in the `gtdb:`
+     config.
+3. **validate:** `augur validate export-v2` on the full and the final tree.
+
+**The order is load-bearing: prune, then reroot.** The reroot counts the tips that survive
+pruning, and pruning's size guard depends on which way each branch points. These settings and
+this order produced the trees every downstream analysis was built on.
+
+`div` is the protein tree's branch length, in amino-acid substitutions per site, from the root.
 
 ## Running
 
@@ -71,7 +94,10 @@ snakemake --cores 16
 | `results/{key}/tree/branch_lengths.json`, `traits.json` | augur node data |
 | `results/{key}/codons/floored.fasta` | the codon alignment TreeTime reconstructs on |
 | `results/{key}/muts.json` | nucleotide mutations and root sequence (augur node data) |
-| `auspice/bac120-nt-full_{key}_PF00380.20.json` | the Auspice dataset |
+| `results/{key}/auspice_full.json` | the full tree: every genome, VeryFastTree's arbitrary root |
+| `results/{key}/pruned.json`, `reroot.json` | the pruned tree; the reroot's record |
+| `auspice/bac120-nt-full_{key}_PF00380.20.json` | the final tree: the Auspice dataset |
+| `data/gtdb/r226/` | GTDB's bac120 species tree and taxonomy |
 | `logs/{key}/tree.txt` | records which builder made the tree (`builder: VeryFastTree` or `RAxML-NG`) |
 
 ## Comparing with the published tree
@@ -82,11 +108,20 @@ snakemake --cores 16
 - clades (with the Robinson–Foulds distance) and their node names;
 - for matched nodes: mutations, `div` and supports.
 
+The committed comparisons were made against `../release/`'s trees, which need the archive:
+
 ```bash
+# Full trees
+python scripts/compare_trees.py \
+    --reference ../release/results/cyano/auspice_full.json \
+    --rebuilt replay-cyano/results/cyano/auspice_full.json \
+    --output replay/cyano/summary.json
+
+# Final trees. Without the archive, download the published dataset from Nextstrain as the reference.
 python scripts/compare_trees.py \
     --reference ../release/auspice/bac120-nt-full_cyano_PF00380.20.json \
     --rebuilt replay-cyano/auspice/bac120-nt-full_cyano_PF00380.20.json \
-    --output replay/cyano/summary.json
+    --output replay/cyano/summary_final.json
 ```
 
 ## Replay of cyano (2026-11-21)
@@ -94,7 +129,7 @@ python scripts/compare_trees.py \
 This workflow ran on the replayed ingest of the 2,474 cyano genomes NCBI still serves (see
 [`../ingest/README.md`](../ingest/README.md#replay-of-cyano-2026-11-21)), on an Apple-silicon Mac,
 in 14 seconds. `replay/cyano/summary.json` is the `compare_trees.py` output against the published
-tree:
+full tree:
 
 | measured | published | replay | same |
 |---|---:|---:|---:|
@@ -138,3 +173,16 @@ tree's. So the one-pass workflow produces everything the staged build did.
   TreeTime 0.12.1 reproduce the root sequence and the nucleotide mutations of 3,309 of 3,327
   branches. The other 18 are alternative ancestral states at five sites (108, 153, 171, 285, 327).
   The TreeTime version of the original run was not recorded.
+
+**The final tree** (`replay/cyano/summary_final.json`, after the final-tree steps were added on
+2026-11-22):
+- **Tips:** pruning keeps exactly the published tree's 1,112 tips. The genome NCBI no longer serves
+  is one of those the per-node cap drops.
+- **Root:** the reroot picks the same edge (above `NODE_0000579`) from the same lineages: 14 basal
+  and 932 crown tips, none misplaced. It reverses mutations on the same 20 edges, 260 against the
+  published 261.
+- **Alignment rows and root sequence:** identical for all 1,112 tips.
+- **Clades:** 828 of 835 shared (Robinson–Foulds 14), 821 with the same name. These are the same 7
+  near-tie splits as in the full tree.
+- **Matched nodes:** nucleotide mutations identical on 1,863 of 1,933, amino-acid mutations on
+  1,925.
